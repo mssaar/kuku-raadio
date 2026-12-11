@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-10T09:36:15Z",
+ "updated_at": "2026-12-11T05:52:33Z",
  "shows": [
   {
    "id": 4714,
@@ -144,6 +144,12 @@
    "name": "Indrek Vaheoja",
    "description": "Esmaspäevast neljapäevani kella kolmest kuueni valvab maailma Indrek Vaheoja. Loomulikult teeb ta seda Kuku raadio eetris koos kuulajatega.",
    "image": "https://f302.pmo.ee/LI3wIYD_WsgilS7Pbs4tb1-n_yY=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/BYyMmPZLlXqwTUJibUS7T2Q4rfhHiFGafZaytE0z.png"
+  },
+  {
+   "id": 111802,
+   "name": "Inimeseõpetus",
+   "description": "Merle Liivak Praksi autorisaade",
+   "image": "https://f302.pmo.ee/Opb-AMg6AYXq6j5E0G5ojN0t3N8=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/7sinEBOGscSGOImAi8AH1899D3Rzo6FjpDYDucjl.png"
   },
   {
    "id": 241,
