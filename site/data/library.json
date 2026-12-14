@@ -75,6 +75,14 @@
    "name": "Digitund",
    "episodes": [
     {
+     "id": 1797238802,
+     "title": "Digitund (14.12.2026)",
+     "published_at": "2026-12-14T09:00:02Z",
+     "expires_at": "2027-06-14T09:00:02Z",
+     "duration_seconds": 2763,
+     "url": "https://github.com/mssaar/kuku-raadio/releases/download/saade-209/1797238802.mp3"
+    },
+    {
      "id": 1796634001,
      "title": "Digitund (07.12.2026)",
      "published_at": "2026-12-07T09:00:01Z",
