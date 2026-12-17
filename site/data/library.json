@@ -225,6 +225,14 @@
    "name": "Jäljed gloobusel",
    "episodes": [
     {
+     "id": 1797498001,
+     "title": "Jäljed gloobusel (17.12.2026)",
+     "published_at": "2026-12-17T09:00:01Z",
+     "expires_at": "2027-06-17T09:00:01Z",
+     "duration_seconds": 2516,
+     "url": "https://github.com/mssaar/kuku-raadio/releases/download/saade-111513/1797498001.mp3"
+    },
+    {
      "id": 1796893202,
      "title": "Jäljed gloobusel (10.12.2026)",
      "published_at": "2026-12-10T09:00:02Z",
