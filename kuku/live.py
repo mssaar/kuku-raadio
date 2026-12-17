@@ -10,6 +10,9 @@ import pytz
 
 from kuku.api import Episode
 
+# Lõigatava vahemiku lõpp, kui see ulatub faili lõpuni
+END_OF_FILE = 999999
+
 # Vaikimisi varuintervallid, kui helifaili pole antud või automaattuvastus ei käivitu:
 # 1. 0:00 - 6:53 (alguse uudised ja reklaamid: 0 - 413 s, 5s varuga enne saadet)
 # 2. 20:28 - 21:42 (1. reklaamipaus: 1228 - 1302 s)
@@ -101,9 +104,10 @@ def remove_ads(input_path: str, output_path: str, ad_intervals: list[tuple[int, 
             keep_segments.append((current_pos, start))
         current_pos = max(current_pos, end)
 
-    keep_segments.append((current_pos, 999999))
+    if current_pos < END_OF_FILE:
+        keep_segments.append((current_pos, END_OF_FILE))
 
-    if len(keep_segments) == 1 and keep_segments[0][0] == 0:
+    if keep_segments == [(0, END_OF_FILE)]:
         subprocess.run([ffmpeg, "-y", "-i", input_path, "-c", "copy", output_path], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
 

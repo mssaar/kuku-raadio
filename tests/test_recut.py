@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import pytest
+from kuku.live import END_OF_FILE
 from kuku.recut import recut_all, recut_episode
 
 
@@ -221,7 +222,7 @@ def test_auto_recut_without_raw_only_trims_the_end_and_keeps_the_original(tmp_pa
 
     assert recut_episode(gh, 514, 1792141202, "auto", lib_file, download_func=_download, remove_ads_func=cut) == 2785
     assert len(cuts) == 1 and len(cuts[0]) == 1
-    assert cuts[0][0][0] == 2785.4
+    assert cuts[0][0] == (2785.4, END_OF_FILE)
     assert gh.events == [("lae", "algne-1792141202.mp3"), ("lae", "uus-1792141202.mp3"),
                          ("kustuta", 100), ("nimeta", "1792141202.mp3")]
     assert _durations(lib_file) == {1792141202: 2785}

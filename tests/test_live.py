@@ -109,6 +109,21 @@ def test_remove_ads(tmp_path, monkeypatch):
     assert "concat" in called_args[3]
 
 
+def test_remove_ads_can_cut_everything_to_the_end_of_file(tmp_path, monkeypatch):
+    """Lõpukõlli eemaldamine valmis osast: alles jääb ainult algus, faili lõpuni ulatuvat tühja lõiku ei tehta."""
+    import kuku.jingles
+    import subprocess
+    from kuku.live import END_OF_FILE, remove_ads
+
+    calls = []
+    monkeypatch.setattr(kuku.jingles, "get_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    remove_ads("sisse.mp3", "valja.mp3", [(2370.28, END_OF_FILE)])
+
+    cuts = [(c[c.index("-ss") + 1], c[c.index("-to") + 1]) for c in calls if "-ss" in c]
+    assert cuts == [("0", "2370.28")]
+
+
 def test_auto_record_waits_until_hour_before_recording(monkeypatch, tmp_path):
     import json
     import subprocess

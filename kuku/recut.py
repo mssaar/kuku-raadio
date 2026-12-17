@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable, Union
 
 from kuku.jingles import detect_outro_cut
-from kuku.live import get_ad_intervals, remove_ads
+from kuku.live import END_OF_FILE, get_ad_intervals, remove_ads
 from kuku.releases import GitHubClient
 from kuku.sync import DATA_DIR, tag_for, http_download, _read, _write
 
@@ -75,7 +75,7 @@ def recut_episode(
             if outro_cut is None:
                 print("Toorsalvestist pole ja lõpust kõlli ei leitud, jätan osa muutmata.")
                 return None
-            intervals_to_use = [(outro_cut, 999999)]
+            intervals_to_use = [(outro_cut, END_OF_FILE)]
         elif auto:
             intervals_to_use = get_ad_intervals("auto", audio_path=input_mp3, show_id=show_id)
 

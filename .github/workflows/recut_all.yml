@@ -1,7 +1,8 @@
 name: Lõika kõik osad uuesti
 
 # Lõikab arhiivis olevad osad praeguste lõikereeglite järgi uuesti (vt AGENTS.md, punkt 6).
-# Käivitub käsitsi või siis, kui seda faili muudetakse.
+# Käivitub käsitsi või siis, kui seda faili muudetakse (nt uuenda allolevat kuupäeva).
+# Viimati: 17.12.2026, saade lõpeb vahetult enne lõpukõlli.
 on:
   workflow_dispatch:
   push:
