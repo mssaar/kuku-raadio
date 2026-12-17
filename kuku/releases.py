@@ -72,6 +72,9 @@ class GitHubClient:
     def delete_asset(self, asset_id):
         self._req("DELETE", f"/releases/assets/{asset_id}", ok=(204, 404))
 
+    def rename_asset(self, asset_id, name):
+        return self._req("PATCH", f"/releases/assets/{asset_id}", json={"name": name}).json()
+
     def delete_release(self, release, tag):
         self._req("DELETE", f"/releases/{release['id']}", ok=(204, 404))
         self._req("DELETE", f"/git/refs/tags/{tag}", ok=(204, 404, 422))

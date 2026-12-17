@@ -1,4 +1,4 @@
-const CACHE_NAME = "kuku-v12";
+const CACHE_NAME = "kuku-v13";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,8 +10,10 @@ const ASSETS = [
   "./apple-touch-icon.png",
   "./manifest.webmanifest",
   "./data/jingles.json",
+  "./lib/autoplay.js",
   "./lib/github.js",
   "./lib/live_detector.js",
+  "./lib/live_mode.js",
   "./lib/live_schedule.js",
   "./lib/progress.js",
   "./lib/proxy.js",

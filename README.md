@@ -9,6 +9,9 @@ automaatselt ning on 6 kuud kuulatavad, telefonis või arvutis.
   üle 6 kuu vanad.
 - Leht töötab GitHub Pages'is ja on kohe avatud ilma sisselogimiseta.
 - Pooleli jäänud osa jätkub samast kohast (iga brauser mäletab oma kohta).
+- Seadetes saab valida, mida pleier pärast osa lõppu teeb: jääb seisma (vaikimisi), mängib sama saate uuemat või
+  vanemat osa või teise saate kuulamata osa, ning kas juba kuulatud osad vahele jätta.
+- Otse-eetris asendab muusika reklaamipause automaatselt. Ise peale lülitatud muusika mängib, kuni lülitad ise Kukule tagasi.
 
 ## Seadistamine
 

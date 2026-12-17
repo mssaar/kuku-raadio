@@ -17,10 +17,14 @@ Isiklik Raadio Kuku saadete arhiiv ja otse-eetri salvestaja. Kasutaja saab veebi
 - `kuku/live.py` — Otse-eetri saatekava tuvastamine (`get_premiere_schedules`, `should_record_now`) ja reklaamide eemaldamine (`remove_ads`)
 - `kuku/jingles.py` — Akustiline reklaamikõllide tuvastaja (`detect_ad_intervals`) ja FFT korrelatsioon
 - `kuku/assets/` — Kuku ametlikud reklaamikõllide helinäidised (`puhas_alguskoll.wav`, `puhas_lopukoll_*.wav`)
+- `kuku/recut.py` — Juba salvestatud osade uuesti lõikamine (üks osa või `--all`); töövoog `.github/workflows/recut_all.yml`
 - `kuku/record_live.py` — Otse-eetri striimi (`STREAM_URL`) salvestamise ja GitHub Releases'isse üleslaadimise CLI tööriist
 - `kuku/auto_record.py` — Automaatne otse-eetri kontrollija ja salvestaja (`python -m kuku.auto_record`)
 - `cloudflare-worker/` — Cloudflare Worker helivoo vahendaja (Audio Proxy) iOS/Safari toeks
 - `site/` — Veebirakenduse esikülg (`index.html`, `app.js`, `style.css`, `lib/`)
+  - `site/lib/live_mode.js` — otse-eetri allika vahetamise reeglid. Kui kasutaja lülitab muusika ise peale (`musicHold`), ei too ükski automaatika (reklaamikõll, 2 min turvatagastus, paus) Kukut tagasi enne, kui kasutaja ise nuppu vajutab
+  - `site/lib/autoplay.js` — mida pleier pärast osa lõppu teeb (seaded `localStorage`'is võtmega `kuku.autoplay`; vaikimisi jääb seisma)
+  - Uue `site/lib/` faili lisamisel lisa see ka `site/sw.js` nimekirja ning tõsta versiooni nii `sw.js`-is kui ka `lib/version.js`-is
 - `tests/` — Pythoni üksustestid (`pytest`)
 - `tests_js/` — JavaScripti üksustestid (`node --test`)
 
@@ -44,8 +48,10 @@ Isiklik Raadio Kuku saadete arhiiv ja otse-eetri salvestaja. Kasutaja saab veebi
   Kui saatele on lisatud oma saatepõhine lõpukõll või tunnus-intro, kasutatakse salvestamisel ja recut'imisel AINULT selle saate omi. Kui saatele pole spetsiifilist kõlli sätestatud, otsitakse üldisest hunnikust (`puhas_lopukoll_*.wav`).
 - **Voohüppekindel tuvastus (`_robust_find_peaks`):** Pikemate kui 4,5 s etalonide puhul jagatakse kõll 2,5 s lõikudeks ±30 ms nihketaluvusega, et üksikud otse-eetri MP3-voo kaadrihüpped (nt ~5 ms keset kõlli) ei rikuks tuvastust.
 - **Sponsori bumberi eemaldamine (`_extend_with_sponsor`):** Kui tunnus-introle järgneb vahetult saate sponsori kõll, pikendatakse lõikepunkti (nii saate alguses kui ka reklaamipauside lõpus) sponsori lõpuni; sponsori puudumisel või muutumisel lõigatakse ainult tunnus-intro ilma saatejuttu riivamata.
-- **Otsinguaken:** Lõpukõlli otsitakse vahemikust `[start_sec + 60s, start_sec + 270s]` (kuni 4,5 min pärast pausi algust).
+- **Otsinguaken:** Reklaamipausi lõpetavat kõlli otsitakse vahemikust `[start_sec + 40s, start_sec + 270s]` (lühim seni nähtud paus oli 53 s, pikim kuni 4,5 min).
 - **Saate alguse ja lõpu lõikamine tunnus-intro järgi:**
   - Kui saatele on olemas oma tunnus-intro, otsitakse saate algust aknast `[180s, 600s]`. Uudised, eelreklaamid, tunnus-intro ja vahetult järgnev sponsori bumber lõigatakse välja (ümardades üles täissekundini), nii et saade algab puhtalt vahetult jutu algusest.
-  - Saate lõppu otsitakse aknast `[3300s, 3600s]`. Tunnus-intro tuvastamisel lastakse lõputunnusel kõlada ning saade lõpeb vahetult enne täistunni uudiseid (u 3595s).
+  - Saate lõpukõlli (sama tunnus-intro) otsitakse alates 54. minutist (`OUTRO_SEARCH_START_SEC`) ja saade lõigatakse läbi **vahetult enne kõlli**: kõll, sponsor ja järgnevad reklaamid ei jää sisse. Kõlli, mis järgneb esimesena reklaami alguskõllile, loetakse reklaamipausi lõpuks, mitte saate lõpuks.
+  - Buumil ja Tarkade klubil algab kõll enne etaloni algust (`OUTRO_LEAD_SEC`: 0,5 s ja 1,3 s, mõõdetud 30 salvestiselt). Uue etaloni lisamisel mõõda see uuesti.
   - Kui saatele pole spetsiifilist introt sätestatud või seda ei tuvastata, jäävad kasutusse vaikeajad `(0, 413)` (6:53) ja `3543` (59:03, +80s pikendatud).
+- **Vanade osade uuesti lõikamine:** kui lõikereeglid muutuvad, käivita töövoog *Lõika kõik osad uuesti* (`python -m kuku.recut --all`). Toorsalvestisega (`raw-<id>.mp3`) osad lõigatakse täielikult uuesti. Toorsalvestiseta osadel eemaldatakse ainult lõpukõll ja muutmata fail jääb alles nimega `algne-<id>.mp3`.

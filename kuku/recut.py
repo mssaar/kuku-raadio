@@ -1,13 +1,15 @@
-"""Tööriist juba salvestatud saate osa reklaamide uuesti lõikamiseks."""
+"""Tööriist juba salvestatud saate osade uuesti lõikamiseks (üks osa või --all ehk kõik osad)."""
 
 import argparse
 import json
 import os
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 from typing import Callable, Union
 
+from kuku.jingles import detect_outro_cut
 from kuku.live import get_ad_intervals, remove_ads
 from kuku.releases import GitHubClient
 from kuku.sync import DATA_DIR, tag_for, http_download, _read, _write
@@ -28,7 +30,12 @@ def recut_episode(
     library_path: Path,
     download_func: Callable[[str, Path], None] = None,
     remove_ads_func: Callable[[str, str, list[tuple[int, int]]], None] = None,
-) -> int:
+) -> int | None:
+    """Lõikab osa uuesti ja tagastab uue kestuse.
+
+    Kui toorsalvestist pole, on avaldatud fail juba lõigatud: "auto" eemaldab siis ainult lõpukõlli
+    ja jätab muutmata faili alles nimega algne-<id>.mp3. Kui lõpus kõlli pole, tagastab None.
+    """
     download = download_func or http_download
     do_remove_ads = remove_ads_func or remove_ads
 
@@ -40,11 +47,15 @@ def recut_episode(
     assets = github.list_assets(release)
     asset_name = f"{episode_id}.mp3"
     raw_asset_name = f"raw-{episode_id}.mp3"
+    original_asset_name = f"algne-{episode_id}.mp3"
+    new_asset_name = f"uus-{episode_id}.mp3"
 
     # Eelistame toorsalvestust, et vältida juba kärbitud faili uuesti lõikamist
-    source_asset_name = raw_asset_name if raw_asset_name in assets else asset_name
+    source_asset_name = next((n for n in (raw_asset_name, original_asset_name) if n in assets), asset_name)
     if source_asset_name not in assets:
         raise ValueError(f"Faili {asset_name} ega {raw_asset_name} ei leitud release'ist {tag}.")
+    auto = ad_intervals == "auto" or (isinstance(ad_intervals, list) and not ad_intervals)
+    only_trim_end = auto and source_asset_name != raw_asset_name
 
     source_asset = assets[source_asset_name]
     clean_asset = assets.get(asset_name, source_asset)
@@ -59,21 +70,35 @@ def recut_episode(
         download(download_url, input_mp3)
 
         intervals_to_use = ad_intervals
-        if ad_intervals == "auto" or (isinstance(ad_intervals, list) and not ad_intervals):
+        if only_trim_end:
+            outro_cut = detect_outro_cut(input_mp3, show_id)
+            if outro_cut is None:
+                print("Toorsalvestist pole ja lõpust kõlli ei leitud, jätan osa muutmata.")
+                return None
+            intervals_to_use = [(outro_cut, 999999)]
+        elif auto:
             intervals_to_use = get_ad_intervals("auto", audio_path=input_mp3, show_id=show_id)
 
         print(f"Lõikan reklaamid vahemikega: {intervals_to_use}...")
         do_remove_ads(str(input_mp3), str(output_mp3), intervals_to_use)
 
-        duration_sec = get_mp3_duration(output_mp3)
+        # Vanemad failid pole 128 kbps, seega ei saa nende kestust faili suurusest arvutada
+        duration_sec = int(outro_cut) if only_trim_end else get_mp3_duration(output_mp3)
         print(f"Uus kestus: {duration_sec} sekundit ({duration_sec // 60}m {duration_sec % 60}s)")
 
+        if only_trim_end and original_asset_name not in assets:
+            print(f"Hoian muutmata faili alles ({original_asset_name})...")
+            github.upload_asset(release, str(input_mp3), original_asset_name, f"{label} (Algne fail)")
+
+        # Vana fail kustutatakse alles siis, kui uus on kohal: katkenud üleslaadimine ei tohi osa kaotada
+        print(f"Laen uue lõigatud faili release'i {tag} alla...")
+        if new_asset_name in assets:
+            github.delete_asset(assets[new_asset_name]["id"])
+        new_asset = github.upload_asset(release, str(output_mp3), new_asset_name, label)
         if asset_name in assets:
             print(f"Kustutan vana lõigatud asseti {assets[asset_name]['id']}...")
             github.delete_asset(assets[asset_name]["id"])
-
-        print(f"Laen uue lõigatud faili release'i {tag} alla...")
-        new_asset = github.upload_asset(release, str(output_mp3), asset_name, label)
+        new_asset = github.rename_asset(new_asset["id"], asset_name)
 
     # Uuendame library.json failis kestuse ja lingi
     library = _read(library_path, {"shows": []})
@@ -90,13 +115,36 @@ def recut_episode(
     return duration_sec
 
 
+def recut_all(
+    github: GitHubClient,
+    library_path: Path,
+    download_func: Callable[[str, Path], None] = None,
+    remove_ads_func: Callable[[str, str, list[tuple[int, int]]], None] = None,
+) -> list[int]:
+    """Lõikab kõik arhiivis olevad osad praeguste reeglite järgi uuesti. Tagastab ebaõnnestunud osade ID-d."""
+    library = _read(library_path, {"shows": []})
+    failed = []
+    for show in library["shows"]:
+        for episode in show["episodes"]:
+            print(f"== {show['name']}: {episode['title']} ({episode['id']})", flush=True)
+            try:
+                recut_episode(github, show["id"], episode["id"], "auto", library_path, download_func, remove_ads_func)
+            except Exception:
+                traceback.print_exc()
+                failed.append(episode["id"])
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description="Kuku osa uuesti lõikaja")
-    parser.add_argument("--show-id", type=int, required=True, help="Saate ID (nt 514)")
-    parser.add_argument("--episode-id", type=int, required=True, help="Osa ID (nt 1792141202)")
-    parser.add_argument("--ad-times", type=str, required=True, help="Reklaamide vahemikud (nt 'auto' või '0-1:55, 11:10-13:20, 24:10-25:00, 35:50-37:50')")
+    parser.add_argument("--all", action="store_true", help="Lõika kõik arhiivis olevad osad praeguste reeglite järgi uuesti")
+    parser.add_argument("--show-id", type=int, help="Saate ID (nt 514)")
+    parser.add_argument("--episode-id", type=int, help="Osa ID (nt 1792141202)")
+    parser.add_argument("--ad-times", type=str, help="Reklaamide vahemikud (nt 'auto' või '0-1:55, 11:10-13:20, 24:10-25:00, 35:50-37:50')")
 
     args = parser.parse_args()
+    if not args.all and not (args.show_id and args.episode_id and args.ad_times):
+        parser.error("anna --all või --show-id, --episode-id ja --ad-times")
 
     repo = os.environ.get("GITHUB_REPOSITORY")
     token = os.environ.get("GITHUB_TOKEN")
@@ -105,8 +153,13 @@ def main():
         sys.exit(1)
 
     gh = GitHubClient(repo, token)
-    intervals = "auto" if args.ad_times.lower() == "auto" else get_ad_intervals(args.ad_times)
     library_path = DATA_DIR / "library.json"
+    if args.all:
+        failed = recut_all(gh, library_path)
+        if failed:
+            sys.exit(f"Uuesti lõikamine ebaõnnestus: {failed}")
+        return
+    intervals = "auto" if args.ad_times.lower() == "auto" else get_ad_intervals(args.ad_times)
     recut_episode(gh, args.show_id, args.episode_id, intervals, library_path)
 
 

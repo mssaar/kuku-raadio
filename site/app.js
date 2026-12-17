@@ -4,6 +4,8 @@ import { getFile, putFile } from "./lib/github.js";
 import { savePosition, loadPosition, isFinished, progressFraction, lastInProgress } from "./lib/progress.js";
 import { KUKU_STREAM_URL, SWISS_POP_STREAM_URL } from "./lib/live_schedule.js";
 import { LiveAudioDetector } from "./lib/live_detector.js";
+import { applyManualSwitch, autoSwitchAllowed, safetyReturnDue, showsMusic } from "./lib/live_mode.js";
+import { loadAutoplay, nextEpisodeId, saveAutoplay, visibleFields } from "./lib/autoplay.js";
 import { CODE_UPDATED_AT, APP_VERSION } from "./lib/version.js";
 import { resolveAudioUrl } from "./lib/proxy.js";
 
@@ -64,7 +66,7 @@ const liveState = {
   activeSource: "kuku", // "kuku" | "swiss"
   autoReplace: store.getItem("kuku.autoreplace") !== "false",
   fading: false,
-  manualOverride: false,
+  musicHold: false, // kasutaja lülitas muusika ise peale: jääb, kuni ta ise tagasi lülitab
   adStartedAt: 0,
 };
 
@@ -477,6 +479,24 @@ function isStandalone() {
   return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 }
 
+function renderAutoplayFields() {
+  const box = $("autoplay-fields");
+  const settings = loadAutoplay(store);
+  box.innerHTML = visibleFields(settings).map(f => `
+    <label class="setting-row">
+      <span class="setting-row__label">${esc(f.label)}</span>
+      <select class="select" data-autoplay="${f.id}">
+        ${f.options.map(o => `<option value="${o.value}" ${settings[f.id] === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+      </select>
+    </label>`).join("");
+  box.onchange = ev => {
+    const id = ev.target.dataset.autoplay;
+    saveAutoplay(store, { ...loadAutoplay(store), [id]: ev.target.value });
+    renderAutoplayFields();
+    box.querySelector(`[data-autoplay="${id}"]`).focus();
+  };
+}
+
 function renderSettings() {
   setChrome(true);
   const installed = isStandalone();
@@ -495,10 +515,16 @@ function renderSettings() {
     <a class="back" href="#/">${ICONS.left} Tagasi</a>
     <header class="settings-head">
       <h1>Seaded ja paigaldus</h1>
-      <p class="settings-sub">Paigalda Kuku veebirakendus telefonisse, et saaksid seda otse avakuvalt käivitada.</p>
+      <p class="settings-sub">Vali, mida pleier pärast osa lõppu teeb, ja paigalda Kuku telefoni avakuvale.</p>
     </header>
 
     <section class="settings-card">
+      <h2>Pärast osa lõppu</h2>
+      <div class="setting-list" id="autoplay-fields"></div>
+      <p class="setting-note">Seaded kehtivad ainult selles seadmes.</p>
+    </section>
+
+    <section class="settings-card" style="margin-top: 16px;">
       <h2>Rakenduse paigaldamine</h2>
       ${installed ? `
         <div class="install-status install-status--ok">
@@ -547,6 +573,8 @@ function renderSettings() {
       </div>
     </section>
   `;
+
+  renderAutoplayFields();
 
   const btn = $("pwa-install-btn");
   if (btn) {
@@ -598,13 +626,13 @@ async function getLiveDetector() {
   liveDetector = new LiveAudioDetector({
     onAdStart: ({ score }) => {
       console.log(`Kuku reklaamikõll tuvastatud (skoor ${score.toFixed(2)}) -> lülitun muusikale`);
-      if (liveState.playing && liveState.autoReplace && !liveState.manualOverride) {
+      if (autoSwitchAllowed(liveState, "swiss")) {
         crossfadeTo("swiss");
       }
     },
     onAdEnd: ({ score, jingle, fallback }) => {
       console.log(`Kuku reklaami lõpukõll tuvastatud (${fallback ? "turvaaeg 2 min" : jingle}) -> tagasi Kukule`);
-      if (liveState.playing && !liveState.manualOverride) {
+      if (autoSwitchAllowed(liveState, "kuku")) {
         crossfadeTo("kuku");
       }
     },
@@ -654,20 +682,28 @@ function playLive() {
     audio.pause();
     syncPlayButtons();
   }
-  liveState.manualOverride = false;
-  liveState.activeSource = "kuku";
+  // Alustame Kukuga, välja arvatud siis, kui kasutaja jättis enne pausi muusika ise mängima
+  const music = liveState.musicHold;
+  liveState.activeSource = music ? "swiss" : "kuku";
   liveState.adStartedAt = 0;
   liveState.playing = true;
 
-  // Alati alustame Kuku otse-eetri kuulamisega
   liveKuku.src = LIVE_KUKU_URL;
-  liveKuku.volume = 1;
   liveKuku.play().catch(() => {});
-  try { liveSwiss.pause(); liveSwiss.src = ""; } catch {}
+  if (music) {
+    liveSwiss.src = LIVE_SWISS_URL;
+    liveSwiss.volume = 1;
+    liveSwiss.play().catch(() => {});
+  } else {
+    try { liveSwiss.pause(); liveSwiss.src = ""; } catch {}
+  }
 
   initLiveWebAudio();
   if (kukuGain && audioCtx) {
-    try { kukuGain.gain.setValueAtTime(1, audioCtx.currentTime); } catch {}
+    liveKuku.volume = 1; // kuuldavust juhib kukuGain, kõllituvastaja kuuleb alati
+    try { kukuGain.gain.setValueAtTime(music ? 0 : 1, audioCtx.currentTime); } catch {}
+  } else {
+    liveKuku.volume = music ? 0 : 1;
   }
 
   getLiveDetector().then(det => {
@@ -682,7 +718,6 @@ function playLive() {
 function pauseLive() {
   liveState.playing = false;
   liveState.fading = false;
-  liveState.manualOverride = false;
   liveState.adStartedAt = 0;
   if (liveDetector) liveDetector.reset();
   if (kukuGain && audioCtx) {
@@ -788,10 +823,14 @@ function crossfadeTo(newSource) {
   }
 }
 
-function switchLiveSource(target) {
-  if (!liveState.playing) return;
-  const next = target || (liveState.activeSource === "kuku" ? "swiss" : "kuku");
-  liveState.manualOverride = true;
+function switchLiveSource() {
+  const next = liveState.activeSource === "kuku" ? "swiss" : "kuku";
+  applyManualSwitch(liveState, next);
+  if (!liveState.playing) {
+    liveState.activeSource = next;
+    updateLiveUI();
+    return;
+  }
   if (liveDetector) {
     liveDetector.setState(next === "swiss" ? "ad" : "show");
   }
@@ -801,8 +840,9 @@ function switchLiveSource(target) {
 function updateLiveMediaSession() {
   if (!("mediaSession" in navigator) || !liveState.playing) return;
   const isSwiss = liveState.activeSource === "swiss";
+  const musicTitle = liveState.musicHold ? "Radio Swiss Pop" : "Radio Swiss Pop (reklaamipaus)";
   navigator.mediaSession.metadata = new MediaMetadata({
-    title: isSwiss ? "Radio Swiss Pop (reklaamipaus)" : "Raadio Kuku Otse-eeter",
+    title: isSwiss ? musicTitle : "Raadio Kuku Otse-eeter",
     artist: isSwiss ? "Radio Swiss Pop" : "Raadio Kuku",
     album: "Kuku Otse",
     artwork: [{ src: "icon-512.png?v=4", sizes: "512x512", type: "image/png" }],
@@ -821,20 +861,24 @@ function updateLiveMediaSession() {
 // lülitume automaatselt tagasi Kuku peale (turvatagastus).
 // Enam EI tehta kellaajapõhist sundlülitust muusikale — muusikale lülitutakse
 // AINULT siis, kui helivoos kõlas Kuku reklaami alguskõll!
+// Kui kasutaja lülitas muusika ise peale, siis turvatagastust ei tehta (vt live_mode.js).
 setInterval(() => {
-  if (!liveState.playing || liveState.fading) return;
-  if (liveState.activeSource === "swiss" && liveState.adStartedAt > 0) {
-    const elapsed = Date.now() - liveState.adStartedAt;
-    if (elapsed >= LIVE_AD_SAFETY_TIMEOUT_MS) {
-      console.log("2 minutit möödas reklaami algusest ilma lõpukõllita -> turvatagastus Kukule");
-      crossfadeTo("kuku");
-    }
+  if (safetyReturnDue(liveState, Date.now(), LIVE_AD_SAFETY_TIMEOUT_MS)) {
+    console.log("2 minutit möödas reklaami algusest ilma lõpukõllita -> turvatagastus Kukule");
+    crossfadeTo("kuku");
   }
 }, 1000);
 
+function liveDescription() {
+  if (!showsMusic(liveState)) return "Tallinn 100,7 · Tartu 100,2 · Pärnu 89,0 MHz";
+  return liveState.musicHold
+    ? "Muusika mängib, kuni lülitad ise Kuku peale tagasi"
+    : "Reklaamivaba popmuusika (Šveitsi avalik-õiguslik raadio)";
+}
+
 function renderLive() {
   setChrome(true);
-  const isSwiss = liveState.activeSource === "swiss" && liveState.playing;
+  const isSwiss = showsMusic(liveState);
 
   view.innerHTML = `
     <header class="topbar">
@@ -853,7 +897,7 @@ function renderLive() {
 
         <div class="live-meta">
           <h2 class="live-title" id="live-title">${isSwiss ? "Radio Swiss Pop" : "Raadio Kuku"}</h2>
-          <p class="live-desc" id="live-desc">${isSwiss ? "Reklaamivaba popmuusika (Šveitsi avalik-õiguslik raadio)" : "Tallinn 100,7 · Tartu 100,2 · Pärnu 89,0 MHz"}</p>
+          <p class="live-desc" id="live-desc">${liveDescription()}</p>
         </div>
 
         <div class="live-controls">
@@ -862,7 +906,7 @@ function renderLive() {
           </button>
         </div>
 
-        <div class="live-actions" id="live-actions-container" ${liveState.playing ? "" : "hidden"}>
+        <div class="live-actions" id="live-actions-container" ${liveState.playing || isSwiss ? "" : "hidden"}>
           <button class="pill" id="live-switch-btn">
             ${isSwiss ? "Lülita tagasi Kuku peale" : "Lülita muusikale (Radio Swiss Pop)"}
           </button>
@@ -889,13 +933,13 @@ function liveBadgeHtml() {
     return `<span class="live-badge"><span class="live-dot"></span>Peatatud</span>`;
   }
   if (liveState.activeSource === "swiss") {
-    return `<span class="live-badge live-badge--ad"><span class="live-dot"></span>Reklaamipaus · Swiss Pop</span>`;
+    return `<span class="live-badge live-badge--ad"><span class="live-dot"></span>${liveState.musicHold ? "Muusika" : "Reklaamipaus"} · Swiss Pop</span>`;
   }
   return `<span class="live-badge live-badge--live"><span class="live-dot"></span>Otse-eetris</span>`;
 }
 
 function liveArtHtml() {
-  if (liveState.activeSource === "swiss" && liveState.playing) {
+  if (showsMusic(liveState)) {
     return `
       <div style="width:100%;aspect-ratio:1;background:linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0062ac 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;padding:20px;text-align:center;">
         <svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:12px;opacity:0.95;">
@@ -929,8 +973,8 @@ function bindLiveEvents() {
     toggleAuto.onchange = ev => {
       liveState.autoReplace = ev.target.checked;
       store.setItem("kuku.autoreplace", liveState.autoReplace ? "true" : "false");
-      liveState.manualOverride = false;
-      if (liveState.playing && !liveState.autoReplace && liveState.activeSource === "swiss") {
+      // Ise peale lülitatud muusikat see seade ei katkesta
+      if (!liveState.autoReplace && liveState.activeSource === "swiss" && autoSwitchAllowed(liveState, "kuku")) {
         crossfadeTo("kuku");
       }
     };
@@ -944,12 +988,12 @@ function updateLiveUI() {
   const artEl = $("live-art-container");
   if (artEl) artEl.innerHTML = liveArtHtml();
 
-  const isSwiss = liveState.activeSource === "swiss" && liveState.playing;
+  const isSwiss = showsMusic(liveState);
   const titleEl = $("live-title");
   if (titleEl) titleEl.textContent = isSwiss ? "Radio Swiss Pop" : "Raadio Kuku";
 
   const descEl = $("live-desc");
-  if (descEl) descEl.textContent = isSwiss ? "Reklaamivaba popmuusika (Šveitsi avalik-õiguslik raadio)" : "Tallinn 100,7 · Tartu 100,2 · Pärnu 89,0 MHz";
+  if (descEl) descEl.textContent = liveDescription();
 
   const playBtn = $("live-play-btn");
   if (playBtn) {
@@ -959,7 +1003,7 @@ function updateLiveUI() {
 
   const actionsEl = $("live-actions-container");
   if (actionsEl) {
-    actionsEl.hidden = !liveState.playing;
+    actionsEl.hidden = !liveState.playing && !isSwiss;
     const switchBtn = $("live-switch-btn");
     if (switchBtn) {
       switchBtn.textContent = isSwiss ? "Lülita tagasi Kuku peale" : "Lülita muusikale (Radio Swiss Pop)";
@@ -1007,7 +1051,8 @@ function updateMini() {
     mini.hidden = false;
     $("mini-cover").outerHTML = '<div id="mini-cover" class="cover cover--sm" style="display:flex;align-items:center;justify-content:center;background:#0062ac;color:#fff;overflow:hidden;"><img src="icon.svg?v=4" alt="Kuku" style="width:24px;height:24px;display:block;"></div>';
     $("mini-title").textContent = liveState.activeSource === "swiss" ? "Radio Swiss Pop" : "Raadio Kuku Otse";
-    $("mini-show").textContent = liveState.activeSource === "swiss" ? "Reklaamipausi asendus" : "Otse-eeter";
+    const musicNote = liveState.musicHold ? "Muusika" : "Reklaamipausi asendus";
+    $("mini-show").textContent = liveState.activeSource === "swiss" ? musicNote : "Otse-eeter";
     $("mini-toggle").innerHTML = ICONS.pause;
     $("mini-toggle").setAttribute("aria-label", "Peata");
     $("mini-bar").style.width = "100%";
@@ -1080,8 +1125,12 @@ audio.addEventListener("play", () => {
   syncPlayButtons();
 });
 audio.addEventListener("ended", () => {
-  if (state.current) savePosition(store, state.current.episode.id, audio.duration, audio.duration);
+  if (!state.current) return;
+  const id = state.current.episode.id;
+  savePosition(store, id, audio.duration, audio.duration);
   syncPlayButtons();
+  const nextId = nextEpisodeId({ shows: state.library.shows, currentId: id, settings: loadAutoplay(store), storage: store });
+  if (nextId) play(nextId);
 });
 audio.addEventListener("error", () => {
   if (!state.current) return;
@@ -1107,6 +1156,7 @@ function seekBy(delta) {
 const SPEEDS = [1, 1.25, 1.5];
 $("speed").addEventListener("click", () => {
   const next = SPEEDS[(SPEEDS.indexOf(audio.playbackRate) + 1) % SPEEDS.length] || 1;
+  audio.defaultPlaybackRate = next; // muidu läheks kiirus järgmise osa laadimisel tagasi 1× peale
   audio.playbackRate = next;
   $("speed").textContent = `${String(next).replace(".", ",")}×`;
   $("speed").classList.toggle("is-fast", next !== 1);

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from pathlib import Path
-from kuku.jingles import _find_peaks, get_ffmpeg, detect_ad_intervals
+from kuku.jingles import _find_peaks, get_ffmpeg, detect_ad_intervals, detect_outro_cut
 
 
 def test_get_ffmpeg():
@@ -124,15 +124,16 @@ def test_detect_ad_intervals_cuts_start_and_end_by_theme_intro(tmp_path, monkeyp
 
     monkeypatch.setattr("kuku.jingles.load_audio", mock_load)
 
-    # 1. show_id=231 puhul lõikab alguse koos tunnus-introga (460 + 6 = 466s) ja lõpu 3580 + 12 = 3592s pealt
+    # 1. show_id=231 puhul lõikab alguse koos tunnus-introga (460 + 6 = 466s) ja lõpu ENNE lõpukõlli:
+    # Tarkade klubi kõll algab 1,3 s enne etaloni, lisaks 0,05 s varu (3580 - 1,35 = 3578,65)
     intervals = detect_ad_intervals(fake_audio, assets_dir=assets_dir, cut_start=True, show_id=231)
     assert intervals[0] == (0, 466)
-    assert intervals[-1] == (3592, 3600)
+    assert intervals[-1] == (pytest.approx(3578.65, abs=0.05), 3600)
 
     # 2. cut_start=False puhul algust ei lõigata (ei lisata (0, 466))
     intervals_no_cut = detect_ad_intervals(fake_audio, assets_dir=assets_dir, cut_start=False, show_id=231)
     assert intervals_no_cut[0] != (0, 466)
-    assert intervals_no_cut[-1] == (3592, 3600)
+    assert intervals_no_cut[-1] == (pytest.approx(3578.65, abs=0.05), 3600)
 
 
 def test_detect_ad_intervals_robust_to_mid_jingle_stream_jitter(tmp_path, monkeypatch):
@@ -273,4 +274,75 @@ def test_detect_ad_intervals_rounds_up_fractional_intro_end(tmp_path, monkeypatc
     assert intervals[0] == (0, 458)
 
 
+SR = 1000
 
+
+def _fake_show(tmp_path, monkeypatch, show_id, intros=(), ad_starts=(), length=3600):
+    """Sünteetiline saade, kus tunnuskõll (9 s) ja reklaami alguskõll (3 s) kõlavad antud sekunditel."""
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    (assets_dir / "puhas_alguskoll.wav").write_bytes(b"dummy")
+    (assets_dir / f"saade_{show_id}_lopukoll_1.wav").write_bytes(b"dummy")
+    fake_audio = tmp_path / "test.mp3"
+    fake_audio.write_bytes(b"audio")
+
+    rng = np.random.default_rng(2026)
+    intro_wave = rng.standard_normal(SR * 9).astype(np.float32)
+    start_wave = rng.standard_normal(SR * 3).astype(np.float32)
+    full = rng.standard_normal(SR * length).astype(np.float32) * 0.05
+    for sec in intros:
+        full[sec * SR : sec * SR + len(intro_wave)] += intro_wave * 5.0
+    for sec in ad_starts:
+        full[sec * SR : sec * SR + len(start_wave)] += start_wave * 5.0
+
+    waves = {f"saade_{show_id}_lopukoll_1.wav": intro_wave, "puhas_alguskoll.wav": start_wave}
+    monkeypatch.setattr("kuku.jingles.SAMPLE_RATE", SR)
+    monkeypatch.setattr("kuku.jingles.load_audio", lambda path, sr=SR: waves.get(Path(path).name, full))
+    return fake_audio, assets_dir
+
+
+def test_show_end_is_cut_right_before_the_closing_jingle(tmp_path, monkeypatch):
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[450, 3539])
+    intervals = detect_ad_intervals(audio, assets_dir=assets, show_id=209)
+    assert intervals[-1] == (pytest.approx(3538.95, abs=0.05), 3600)
+
+
+def test_early_closing_jingle_is_found(tmp_path, monkeypatch):
+    """Tarkade klubi 12.12.2026 lõppes juba 55:02; varasem lõpp ei tohi otsinguaknast välja jääda."""
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[450, 3250])
+    intervals = detect_ad_intervals(audio, assets_dir=assets, show_id=209)
+    assert intervals[-1] == (pytest.approx(3249.95, abs=0.05), 3600)
+
+
+def test_late_ad_break_end_is_not_mistaken_for_show_end(tmp_path, monkeypatch):
+    """Sama kõll lõpetab ka reklaamipausi. Pärast seda jätkuvat saatejuttu ei tohi ära lõigata."""
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[450, 3290], ad_starts=[3170])
+    intervals = detect_ad_intervals(audio, assets_dir=assets, show_id=209)
+    assert (3170, 3299) in intervals
+    assert intervals[-1] == (3543, 3600)
+
+
+def test_closing_jingle_soon_after_ad_break_is_still_the_end(tmp_path, monkeypatch):
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[450, 3270, 3400], ad_starts=[3170])
+    intervals = detect_ad_intervals(audio, assets_dir=assets, show_id=209)
+    assert (3170, 3279) in intervals
+    assert intervals[-1] == (pytest.approx(3399.95, abs=0.05), 3600)
+
+
+def test_short_ad_break_is_cut_at_its_end_jingle(tmp_path, monkeypatch):
+    """Buum 28.10.2026: paus kestis 53 s. Varuaeg (+90 s) oleks lõiganud ära ka saatejuttu."""
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[450, 2053, 3500], ad_starts=[2000])
+    intervals = detect_ad_intervals(audio, assets_dir=assets, show_id=209)
+    assert (2000, 2062) in intervals
+
+
+def test_outro_cut_of_already_edited_episode_uses_last_jingle(tmp_path, monkeypatch):
+    """Valmis osas võib kõll olla ka keset saadet (pausi koht); lõigata tohib ainult lõpust."""
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[2300, 2600, 2785], length=2800)
+    assert detect_outro_cut(audio, 209, assets_dir=assets) == pytest.approx(2784.95, abs=0.05)
+
+
+def test_outro_cut_is_none_without_jingle_near_the_end(tmp_path, monkeypatch):
+    audio, assets = _fake_show(tmp_path, monkeypatch, 209, intros=[2300], length=2800)
+    assert detect_outro_cut(audio, 209, assets_dir=assets) is None
+    assert detect_outro_cut(audio, 999, assets_dir=assets) is None

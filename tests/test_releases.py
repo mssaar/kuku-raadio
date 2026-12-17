@@ -76,6 +76,12 @@ def test_list_assets_skips_and_deletes_unfinished_uploads():
     assert ("DELETE", "https://api.github.com/repos/o/r/releases/assets/6") in [(m, u) for m, u, _ in s.calls]
 
 
+def test_rename_asset():
+    s = FakeSession([("PATCH", "/releases/assets/9", Resp(200, {"id": 9, "name": "77.mp3"}))])
+    assert GitHubClient("o/r", "t", s).rename_asset(9, "77.mp3")["name"] == "77.mp3"
+    assert s.calls[0][2]["json"] == {"name": "77.mp3"}
+
+
 def test_list_show_tags():
     s = FakeSession([("GET", "/releases", Resp(200, [
         {"id": 1, "tag_name": "saade-209"}, {"id": 2, "tag_name": "v1.0"}]))])

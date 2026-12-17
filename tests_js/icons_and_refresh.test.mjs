@@ -34,7 +34,11 @@ test("app.js sisaldab värskendamise ikooni ja uut Kuku logo märki", () => {
 
 test("sw.js kasutab uut puhvriversiooni ja sisaldab live_schedule.js", () => {
   const swJs = fs.readFileSync(path.join(SITE_DIR, "sw.js"), "utf-8");
-  assert.ok(swJs.includes('"kuku-v12"') || swJs.includes('"kuku-v11"'), "sw.js peab kasutama kehtivat CACHE_NAME");
+  const version = fs.readFileSync(path.join(SITE_DIR, "lib", "version.js"), "utf-8").match(/APP_VERSION = "([^"]+)"/)[1];
+  assert.ok(swJs.includes(`CACHE_NAME = "${version}"`), "sw.js puhvri nimi peab olema sama mis rakenduse versioon");
+  for (const name of fs.readdirSync(path.join(SITE_DIR, "lib"))) {
+    assert.ok(swJs.includes(`"./lib/${name}"`), `sw.js ASSETS peab sisaldama faili lib/${name}`);
+  }
   assert.ok(swJs.includes("live_schedule.js"), "sw.js ASSETS peab sisaldama live_schedule.js");
   assert.ok(swJs.includes("live_detector.js"), "sw.js ASSETS peab sisaldama live_detector.js");
   assert.ok(swJs.includes("jingles.json"), "sw.js ASSETS peab sisaldama jingles.json");

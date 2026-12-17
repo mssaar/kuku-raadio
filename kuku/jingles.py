@@ -12,6 +12,15 @@ import scipy.signal
 SAMPLE_RATE = 8000
 ASSETS_DIR = Path(__file__).parent / "assets"
 
+# Saate lõpukõlli otsitakse toorsalvestisest alates 54. minutist (seni varaseim lõpp oli 55:02).
+OUTRO_SEARCH_START_SEC = 3240
+# Mitu sekundit enne etaloni algust kõll päriselt algab (mõõdetud kõigi salvestiste ühisosast).
+OUTRO_LEAD_SEC = {214: 0.5, 231: 1.3}
+OUTRO_MARGIN_SEC = 0.05
+# Reklaamipausi pikkuse piirid: alguskõllist pausi lõpetava tunnuskõllini.
+AD_BREAK_MIN_SEC = 40
+AD_BREAK_MAX_SEC = 270
+
 
 def get_ffmpeg() -> str:
     """Tagastab süsteemi ffmpeg käsu või imageio_ffmpeg binaari."""
@@ -141,7 +150,45 @@ def _ceil_cut_sec(val: float) -> int:
     return int(math.ceil(val - 0.05))
 
 
-def detect_ad_intervals(audio_path: str | Path, assets_dir: Path = None, cut_start: bool = True, show_id: int | None = None) -> list[tuple[int, int]]:
+def _find_outro_cut(
+    audio: np.ndarray,
+    audio_sq: np.ndarray,
+    intro_tpl: np.ndarray,
+    show_id: int | None,
+    search_from_sec: float,
+    ad_start_secs: list[float],
+) -> float | None:
+    """Leiab hetke vahetult enne saate lõpukõlli, või None, kui kõlli pole.
+
+    Sama tunnuskõll lõpetab ka reklaamipause, seega jäetakse kõrvale kõll, mis järgneb
+    esimesena reklaami alguskõllile. Muidu lõigataks ära pausile järgnev saatejutt.
+    """
+    offset_sec = max(0.0, search_from_sec - AD_BREAK_MAX_SEC)
+    i0 = int(offset_sec * SAMPLE_RATE)
+    i1 = min(len(audio), int(3600 * SAMPLE_RATE))
+    peaks = _robust_find_peaks(audio[i0:i1], audio_sq[i0:i1], intro_tpl, SAMPLE_RATE, threshold=0.65, min_dist_sec=5.0)
+    times = [i0 / SAMPLE_RATE + p for p, _ in peaks]
+    break_ends = {
+        next((t for t in times if start + AD_BREAK_MIN_SEC <= t <= start + AD_BREAK_MAX_SEC), None)
+        for start in ad_start_secs
+    }
+    outros = [t for t in times if t >= search_from_sec and t not in break_ends]
+    if not outros:
+        return None
+    return round(float(outros[-1]) - OUTRO_LEAD_SEC.get(show_id, 0.0) - OUTRO_MARGIN_SEC, 2)
+
+
+def detect_outro_cut(audio_path: str | Path, show_id: int, assets_dir: Path = None, tail_sec: float = 300) -> float | None:
+    """Juba lõigatud osa: kust lõpukõll (ja kõik selle järel) ära lõigata. None, kui lõpus kõlli pole."""
+    templates = sorted((assets_dir or ASSETS_DIR).glob(f"saade_{show_id}_lopukoll_*.wav"))
+    if not templates:
+        return None
+    audio = load_audio(audio_path, sr=SAMPLE_RATE)
+    search_from = max(0.0, len(audio) / SAMPLE_RATE - tail_sec)
+    return _find_outro_cut(audio, audio ** 2, load_audio(templates[0], sr=SAMPLE_RATE), show_id, search_from, [])
+
+
+def detect_ad_intervals(audio_path: str | Path, assets_dir: Path = None, cut_start: bool = True, show_id: int | None = None) -> list[tuple[float, float]]:
     """Tuvastab helifailist reklaami alguskõllid ja lõpukõllid ning tagastab eemaldatavad intervallid.
     
     Kui show_id on antud ja saatele on olemas oma saatepõhised lõpukõllid (saade_{show_id}_lopukoll_*.wav),
@@ -198,8 +245,8 @@ def detect_ad_intervals(audio_path: str | Path, assets_dir: Path = None, cut_sta
 
     # 3. Saate alguse ja lõpu paika lõikamine tunnus-intro või vaikeaegade järgi:
     # Kui saatele on spetsiifiline tunnus-intro, otsitakse saate algust aknast [180s, 600s]
-    # ja lõppu aknast [3300s, 3600s]. Muul juhul kasutatakse vaikeaegu (0-413s ja 3543s-lõpp).
-    intervals: list[tuple[int, int]] = []
+    # ja lõpukõlli alates 54. minutist. Muul juhul kasutatakse vaikeaegu (0-413s ja 3543s-lõpp).
+    intervals: list[tuple[float, float]] = []
     start_cut_sec = 413
     if cut_start:
         if show_specific_templates and end_tpls and audio_len_sec >= 180:
@@ -218,27 +265,21 @@ def detect_ad_intervals(audio_path: str | Path, assets_dir: Path = None, cut_sta
         intervals.append((0, start_cut_sec))
 
     end_cut_sec = 3543
-    if show_specific_templates and end_tpls and audio_len_sec >= 3300:
-        intro_tpl, intro_dur = end_tpls[0]
-        search_outro_start_idx = int(3300 * SAMPLE_RATE)
-        search_outro_end_idx = min(len(audio), int(3600 * SAMPLE_RATE))
-        if search_outro_end_idx - search_outro_start_idx >= len(intro_tpl):
-            win_audio = audio[search_outro_start_idx:search_outro_end_idx]
-            win_sq = audio_sq[search_outro_start_idx:search_outro_end_idx]
-            outro_peaks = _robust_find_peaks(win_audio, win_sq, intro_tpl, SAMPLE_RATE, threshold=0.65, min_dist_sec=5.0)
-            if outro_peaks:
-                best_outro = max(outro_peaks, key=lambda x: x[1])
-                outro_time = 3300.0 + best_outro[0]
-                outro_duration = max(intro_dur, 12.0)
-                end_cut_sec = int(round(outro_time + outro_duration))
+    break_search_limit_sec = audio_len_sec
+    if show_specific_templates and end_tpls and audio_len_sec >= OUTRO_SEARCH_START_SEC:
+        outro_cut = _find_outro_cut(
+            audio, audio_sq, end_tpls[0][0], show_id, OUTRO_SEARCH_START_SEC, [p[0] for p in all_start_peaks]
+        )
+        if outro_cut is not None:
+            end_cut_sec = break_search_limit_sec = outro_cut
 
     min_mid_start = start_cut_sec if cut_start else 0
     mid_show_starts = [p for p in all_start_peaks if min_mid_start <= p[0] <= end_cut_sec]
 
     for start_sec, sim in mid_show_starts:
-        # Otsime lõpukõlli aknast [start_sec + 60s, start_sec + 270s] (reklaamipausid võivad kesta kuni 4,5 min)
-        search_start = int((start_sec + 60) * SAMPLE_RATE)
-        search_end = min(len(audio), int((start_sec + 270) * SAMPLE_RATE))
+        # Otsime pausi lõpetavat kõlli 40 s kuni 4,5 min pärast pausi algust, aga mitte saate lõpukõllist kaugemalt
+        search_start = int((start_sec + AD_BREAK_MIN_SEC) * SAMPLE_RATE)
+        search_end = min(len(audio), int(min(start_sec + AD_BREAK_MAX_SEC, break_search_limit_sec) * SAMPLE_RATE))
         window_audio = audio[search_start:search_end]
         window_sq = audio_sq[search_start:search_end]
 
@@ -251,7 +292,7 @@ def detect_ad_intervals(audio_path: str | Path, assets_dir: Path = None, cut_sta
             for p_offset, score in end_peaks:
                 if score > best_end_score:
                     best_end_score = score
-                    best_end_sec = (start_sec + 60) + p_offset
+                    best_end_sec = (start_sec + AD_BREAK_MIN_SEC) + p_offset
                     best_tpl_len = tpl_dur
 
         if best_end_sec is not None and best_end_score >= 0.60:

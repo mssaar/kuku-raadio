@@ -317,6 +317,19 @@ body.no-chrome .view { padding-bottom: 40px; }
 }
 .settings-card h2 { font-size: 1.125rem; font-weight: 700; margin-bottom: 14px; }
 
+.setting-list { display: grid; gap: 16px; }
+.setting-row { display: grid; gap: 6px; }
+.setting-row__label { font-weight: 600; font-size: .9375rem; }
+.setting-note { color: var(--text-3); font-size: .8125rem; margin-top: 14px; }
+.select {
+  width: 100%; min-height: 48px; padding: 0 44px 0 14px;
+  font: inherit; color: var(--text); cursor: pointer; text-overflow: ellipsis;
+  appearance: none; -webkit-appearance: none;
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b7b0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center / 20px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.select:hover { background-color: var(--surface-3); }
+
 .install-box { display: flex; flex-direction: column; gap: 16px; }
 .install-btn { align-self: flex-start; }
 

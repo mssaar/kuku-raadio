@@ -59,7 +59,8 @@ test("live_schedule.js arvutab Kuku reklaamiajad kõllide ja striimiviivituse j�
 
 test("app.js toetab käsitsi tagasi lülitamist ega sunni vägisi kella järgi muusikat peale", () => {
   const appJs = fs.readFileSync(path.join(SITE_DIR, "app.js"), "utf-8");
-  assert.ok(appJs.includes("manualOverride"), "liveState peab sisaldama manualOverride lippu");
+  assert.ok(appJs.includes("applyManualSwitch(liveState"), "käsitsi lülitus peab käima live_mode.js reeglite järgi");
+  assert.ok(appJs.includes("safetyReturnDue(liveState"), "turvatagastus peab arvestama kasutaja enda valitud muusikat");
   // Ei tohi sisaldada kellaajapõhist sundlülitust muusikale:
   assert.ok(!appJs.includes("crossfadeTo(\"swiss\")\n      }\n    } else {\n      if (liveState.activeSource === \"swiss\")"), "app.js ei tohi kellaajapõhiselt lülituda muusikale");
   assert.ok(!appJs.includes("isAd !== lastLiveAdState"), "app.js ei tohi kasutada kellaaja olekuüleminekut muusika pealesundimiseks");
