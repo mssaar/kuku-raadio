@@ -1,0 +1,72 @@
+name: Lõika kõik osad uuesti
+
+# Lõikab arhiivis olevad osad praeguste lõikereeglite järgi uuesti (vt AGENTS.md, punkt 6).
+# Käivitub käsitsi või siis, kui seda faili muudetakse.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/recut_all.yml"]
+
+# Sama järjekord mis "Kuku sync": sünkroonimine ei tohi näha hetke, mil vana fail on uuega asendamata
+concurrency:
+  group: kuku-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  recut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Setup FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - run: pip install -r requirements.txt
+      - name: Lõika osad uuesti
+        id: recut
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -u -m kuku.recut --all
+      - name: Salvesta uued kestused
+        id: save
+        if: always() && steps.recut.outcome != 'skipped'
+        run: |
+          git config user.name "kuku-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data
+          if ! git diff --cached --quiet; then
+            git commit -m "Osad uuesti lõigatud"
+            git pull --rebase origin main
+            git push origin HEAD:main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        if: always() && steps.save.outputs.changed == 'true'
+        with:
+          path: site
+
+  deploy:
+    needs: recut
+    if: always() && needs.recut.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
