@@ -5,6 +5,14 @@
    "name": "Buum",
    "episodes": [
     {
+     "id": 1798023602,
+     "title": "Buum (23.12.2026)",
+     "published_at": "2026-12-23T11:00:02Z",
+     "expires_at": "2027-06-23T11:00:02Z",
+     "duration_seconds": 2565,
+     "url": "https://github.com/mssaar/kuku-raadio/releases/download/saade-214/1798023602.mp3"
+    },
+    {
      "id": 1797418802,
      "title": "Buum (16.12.2026)",
      "published_at": "2026-12-16T11:00:02Z",
