@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-24T10:22:04Z",
+ "updated_at": "2026-12-24T18:44:07Z",
  "shows": [
   {
    "id": 4714,
@@ -72,6 +72,12 @@
    "name": "Digitund",
    "description": "Raadio Kuku tehnoloogiasaade. Saate põhifookuseks on tarbijaelektroonika, internet, mobiilimaailm jne.",
    "image": "https://f302.pmo.ee/63W4iIeLRlh3cmJVU1pknKLRHMM=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/uRxOHy3fIi4Vpa4BGWzv6Xq2XmvfpMPS10oJRR1w.png"
+  },
+  {
+   "id": 111809,
+   "name": "Eesti peaministrikandidaatide lugemislahing",
+   "description": "Eesti peaministrikandidaatide lugemislahing",
+   "image": "https://f302.pmo.ee/81pd1ZR7t4q_dDnrJdUmOD77gZk=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/1zXHrL1r1xUD7BjEcn3QHCsOb8CPQlOhr5E9H0Q3.png"
   },
   {
    "id": 111809,
@@ -726,12 +732,6 @@
    "name": "TerviseTasku",
    "description": "(Sisuturundus) \r\nTerviseTasku saadetes saad kuulda olulisi teemasid tervishoiust, haridus- ja sotsiaalsüsteemist.",
    "image": "https://f302.pmo.ee/EqUGMV8QncrLHEO95Iw-pX1HAnQ=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/HWTJZZp2JzpYxx9T9ND2piWGsjSrK9hxRJLbmIhq.jpg"
-  },
-  {
-   "id": 111591,
-   "name": "Tudengiraadio",
-   "description": "Kultuuriteaduse tudengid Harriet Vassiljev ja Niklas Oja toovad tudengiraadioga kokku kõik Eesti tudengid, vilistlased ja abituriendid.",
-   "image": "https://f302.pmo.ee/a-VxZ8NzwCw7K55Q4BcFfK2R6BA=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/ae72VWiBPUAVqaCvy6MNYwXa1XOxSfNxQPTTB7SL.png"
   },
   {
    "id": 278,
