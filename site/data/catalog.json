@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-30T16:59:43Z",
+ "updated_at": "2026-12-30T23:38:17Z",
  "shows": [
   {
    "id": 4714,
@@ -780,6 +780,12 @@
    "name": "Vaimu kelmid",
    "description": "\"Vaimu kelmid\" on huvitavate inimestega baari keskkonnas lindistatud vestlusring. Vaimu 1 lokaalis võtavad külalisi vastu Agnes Saaren ja Mart Valner.",
    "image": "https://f302.pmo.ee/EREdPnRVGVWofhDuaBDNk8IgZYs=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/CrzrXT1n0Bc7UdmKvGJQytLY2dBMtdbDGK1e9Tt3.jpg"
+  },
+  {
+   "id": 111814,
+   "name": "Valimiste pinge",
+   "description": "Pinge on poliitiliste jõudude vahel valitsev vastasseis.",
+   "image": "https://f302.pmo.ee/12NMd8CCj3tl5ViCPunstJ4-fjg=/fit-in/250x250/smart/filters:quality(90):format(webp)/https://f303.pmo.ee/IzM4tj9VptIRR7z1AmqSYBRrErvswWpkCvBxC6wr.png"
   },
   {
    "id": 167,
